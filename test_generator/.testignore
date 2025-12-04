@@ -1,0 +1,49 @@
+# Default ignore patterns for test generation
+# Add files/folders to ignore here (similar to .gitignore syntax)
+
+# Dependencies
+node_modules/
+venv/
+env/
+.env/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Build outputs
+dist/
+build/
+*.egg-info/
+.tox/
+
+# Test files (don't generate tests for tests)
+test_*.py
+*_test.py
+tests/
+__tests__/
+*.test.js
+*.spec.js
+
+# Config and metadata
+.git/
+.github/
+.vscode/
+.idea/
+*.md
+LICENSE
+.gitignore
+requirements.txt
+package.json
+package-lock.json
+yarn.lock
+
+# AWS and infrastructure
+template.yml
+samconfig.toml
+*.yaml
+*.yml
+Dockerfile
+docker-compose.yml
+
+# Examples (optional - remove if you want to test examples)
+examples/
