@@ -216,7 +216,7 @@ class TestGenerator:
         test_code_parts = []
         test_code_parts.append(self._generate_test_header())
 
-        for i, function in enumerate(functions):
+        for function in enumerate(functions):
             try:
                 test_code = self._generate_test_for_function(function)
                 test_code_parts.append(test_code)
@@ -426,12 +426,12 @@ def clone_repository(repo_url: str, temp_dir: Optional[Path] = None) -> Path:
         logger.info(f"Repository cloned to: {temp_dir}")
         return temp_dir
 
-    except FileNotFoundError:
+    except FileNotFoundError as e:
         raise RuntimeError(
             "git is not installed. Install it from https://git-scm.com/"
-        )
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("Repository clone timed out (>60s)")
+        ) from e
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError("Repository clone timed out (>60s)") from e
 
 
 def main():
@@ -521,7 +521,7 @@ def main():
         )
 
         # Process repository
-        results = generator.process_repository(repo_path)
+        generator.process_repository(repo_path)
 
         logger.info("=" * 80)
         logger.info("Test generation completed successfully!")

@@ -5,16 +5,14 @@ __author__ = "AutoQA Team"
 __email__ = "team@autoqa.dev"
 __license__ = "MIT"
 
-from src.autoqa.ingestion import GitHubIngester
-from src.autoqa.parsing import ASTParser
-from src.autoqa.rag_engine import RAGEngine
-from src.autoqa.generation import TestGenerator
-from src.autoqa.sandbox import SandboxExecutor
+from autoqa.generation.agent import TestGenerationAgent
+from autoqa.parsing.parser import CodeParser
+from autoqa.rag_engine.rag_engine import RAGEngine
+from autoqa.sandbox.runner import TestRunner
 
 __all__ = [
-    "GitHubIngester",
-    "ASTParser",
+    "TestGenerationAgent",
+    "CodeParser",
     "RAGEngine",
-    "TestGenerator",
-    "SandboxExecutor",
+    "TestRunner",
 ]
