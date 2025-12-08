@@ -44,20 +44,31 @@ class TestGenerator:
         self,
         language: str = "python",
         output_dir: Path = None,
-        model: str = "gpt-4",
+        provider: str = "openai",
+        model: Optional[str] = None,
+        aws_profile: Optional[str] = None,
+        aws_region: Optional[str] = None,
     ):
         """Initialize TestGenerator.
 
         Args:
             language: Target programming language ('python' or 'javascript')
             output_dir: Directory to save generated tests
-            model: OpenAI model to use for test generation
+            provider: LLM provider ('openai' or 'bedrock')
+            model: Model name (provider-specific)
+            aws_profile: AWS profile for SSO (Bedrock only)
+            aws_region: AWS region (Bedrock only)
         """
         self.language = language.lower()
         self.output_dir = output_dir or Path("./generated_tests")
         self.parser = CodeParser()
         self.rag_engine = RAGEngine()
-        self.test_agent = TestGenerationAgent(model=model)
+        self.test_agent = TestGenerationAgent(
+            provider=provider,
+            model=model,
+            aws_profile=aws_profile,
+            aws_region=aws_region,
+        )
 
         if self.language not in self.SUPPORTED_LANGUAGES:
             raise ValueError(
@@ -203,8 +214,11 @@ class TestGenerator:
         results["files_processed"] += 1
         results["functions_found"] += len(functions)
 
-        # Index functions with RAG engine
-        self.rag_engine.index_code(functions)
+        # Index functions with RAG engine (gracefully handle if not implemented)
+        try:
+            self.rag_engine.index_code(functions)
+        except NotImplementedError:
+            logger.debug("RAG engine not yet implemented, continuing without indexing")
 
         # Generate test file name based on source file structure
         test_file_path = self._get_test_file_path(file_path, repo_path)
@@ -216,7 +230,7 @@ class TestGenerator:
         test_code_parts = []
         test_code_parts.append(self._generate_test_header())
 
-        for function in enumerate(functions):
+        for function in functions:
             try:
                 test_code = self._generate_test_for_function(function)
                 test_code_parts.append(test_code)
@@ -469,10 +483,32 @@ def main():
     )
 
     parser.add_argument(
+        "--provider",
+        type=str,
+        choices=["openai", "bedrock"],
+        default="openai",
+        help="LLM provider (default: openai)",
+    )
+
+    parser.add_argument(
         "--model",
         type=str,
-        default="gpt-4",
-        help="OpenAI model to use (default: gpt-4)",
+        default=None,
+        help="Model name. OpenAI: gpt-4, gpt-3.5-turbo. Bedrock: us.anthropic.claude-sonnet-4-20250514-v1:0",
+    )
+
+    parser.add_argument(
+        "--aws-profile",
+        type=str,
+        default=None,
+        help="AWS profile name for SSO (Bedrock only)",
+    )
+
+    parser.add_argument(
+        "--aws-region",
+        type=str,
+        default=None,
+        help="AWS region for Bedrock (default: us-east-1)",
     )
 
     parser.add_argument(
@@ -517,7 +553,10 @@ def main():
         generator = TestGenerator(
             language=args.language,
             output_dir=args.output_dir,
+            provider=args.provider,
             model=args.model,
+            aws_profile=args.aws_profile,
+            aws_region=args.aws_region,
         )
 
         # Process repository

@@ -7,11 +7,12 @@ from typing import Any, Optional
 from loguru import logger
 
 try:
-    import tree_sitter
     from tree_sitter import Language, Parser
+    import tree_sitter_python as tspython
+    import tree_sitter_javascript as tsjavascript
 except ImportError:
     raise ImportError(
-        "tree-sitter is not installed. Install it with: pip install tree-sitter"
+        "tree-sitter modules not installed. Install with: pip install tree-sitter tree-sitter-python tree-sitter-javascript"
     )
 
 
@@ -25,74 +26,66 @@ class CodeParser:
     """Robust code parser using tree-sitter for AST analysis."""
 
     SUPPORTED_LANGUAGES = {"python", "javascript"}
-    GRAMMAR_DIR = Path(__file__).parent.parent.parent.parent / "grammars"
 
     def __init__(self, grammar_dir: Optional[Path] = None) -> None:
         """Initialize CodeParser.
 
         Args:
-            grammar_dir: Path to directory containing tree-sitter .so grammar files.
-                        Defaults to /grammars folder at project root.
+            grammar_dir: Deprecated. No longer needed with pre-built grammar packages.
 
         Raises:
-            CodeParserError: If grammar directory doesn't exist or is invalid.
+            CodeParserError: If language initialization fails.
         """
-        self.grammar_dir = grammar_dir or self.GRAMMAR_DIR
-        self.languages: dict[str, Language] = {}
+        self.languages: dict[str, Any] = {}
         self.parsers: dict[str, Parser] = {}
         self._file_contents: dict[str, bytes] = {}
 
-        if not self.grammar_dir.exists():
-            logger.warning(
-                f"Grammar directory does not exist: {self.grammar_dir}. "
-                "Creating it. You need to add tree-sitter grammar .so files."
-            )
-            self.grammar_dir.mkdir(parents=True, exist_ok=True)
+        # Initialize languages using pre-built packages
+        self.initialize_languages()
 
-        logger.info(f"CodeParser initialized with grammar_dir: {self.grammar_dir}")
+        logger.info("CodeParser initialized with pre-built tree-sitter language packages")
 
     def initialize_languages(self) -> dict[str, bool]:
-        """Load tree-sitter grammar files for supported languages.
+        """Load tree-sitter language modules.
 
-        Attempts to load .so grammar files from the grammars directory.
+        Uses pre-built language packages (tree-sitter-python, tree-sitter-javascript).
         Returns status for each language.
 
         Returns:
             Dictionary mapping language names to initialization status (True = success).
 
         Raises:
-            CodeParserError: If no grammars are found and languages cannot be initialized.
+            CodeParserError: If no languages are loaded successfully.
         """
         results = {}
         errors = []
 
         for language in self.SUPPORTED_LANGUAGES:
             try:
-                grammar_path = self.grammar_dir / f"tree-sitter-{language}.so"
-
-                if not grammar_path.exists():
-                    logger.warning(f"Grammar file not found for {language}: {grammar_path}")
-                    results[language] = False
-                    errors.append(f"Grammar file not found: {grammar_path}")
-                    continue
-
-                # Load the language library
-                try:
-                    language_lib = Language(str(grammar_path), language)
-                    self.languages[language] = language_lib
-                    self.parsers[language] = Parser()
-                    self.parsers[language].set_language(language_lib)
+                if language == "python":
+                    lang = Language(tspython.language())
+                    self.languages[language] = lang
+                    parser = Parser()
+                    parser.language = lang
+                    self.parsers[language] = parser
                     results[language] = True
                     logger.info(f"Successfully loaded grammar for {language}")
-                except Exception as e:
-                    logger.error(f"Failed to load grammar for {language}: {str(e)}")
+                elif language == "javascript":
+                    lang = Language(tsjavascript.language())
+                    self.languages[language] = lang
+                    parser = Parser()
+                    parser.language = lang
+                    self.parsers[language] = parser
+                    results[language] = True
+                    logger.info(f"Successfully loaded grammar for {language}")
+                else:
+                    logger.warning(f"Unsupported language: {language}")
                     results[language] = False
-                    errors.append(f"Failed to load {language}: {str(e)}")
-
+                    errors.append(f"Unsupported language: {language}")
             except Exception as e:
-                logger.error(f"Unexpected error loading {language}: {str(e)}")
+                logger.error(f"Failed to load grammar for {language}: {str(e)}")
                 results[language] = False
-                errors.append(f"Unexpected error for {language}: {str(e)}")
+                errors.append(f"Failed to load {language}: {str(e)}")
 
         if not any(results.values()):
             error_msg = "Failed to initialize any language grammars:\n" + "\n".join(errors)

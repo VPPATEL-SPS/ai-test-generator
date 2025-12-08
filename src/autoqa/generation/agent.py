@@ -1,9 +1,9 @@
 """LLM-powered test generation agent using LangChain."""
 
+import os
 from typing import Any, Optional
 
 from langchain.prompts import PromptTemplate
-from langchain_openai import ChatOpenAI
 from loguru import logger
 
 
@@ -16,40 +16,156 @@ class TestGenerationError(Exception):
 class TestGenerationAgent:
     """LLM-powered agent for generating unit tests from code."""
 
+    SUPPORTED_PROVIDERS = {"openai", "bedrock"}
+    
+    # Model mappings for each provider
+    PROVIDER_MODELS = {
+        "openai": ["gpt-4", "gpt-4-turbo", "gpt-3.5-turbo"],
+        "bedrock": [
+            "anthropic.claude-3-5-sonnet-20240620-v1:0",
+        ],
+    }
+
     def __init__(
         self,
-        model: str = "gpt-4",
+        provider: str = "openai",
+        model: Optional[str] = None,
         temperature: float = 0.3,
         api_key: Optional[str] = None,
+        aws_profile: Optional[str] = None,
+        aws_region: Optional[str] = None,
     ) -> None:
         """Initialize the test generation agent.
 
         Args:
-            model: OpenAI model name (e.g., 'gpt-4', 'gpt-3.5-turbo')
+            provider: LLM provider ('openai' or 'bedrock')
+            model: Model name. If None, uses provider default.
+                   - OpenAI: 'gpt-4', 'gpt-3.5-turbo'
+                   - Bedrock: 'us.anthropic.claude-sonnet-4-20250514-v1:0'
             temperature: Sampling temperature (0.0-1.0). Lower = more deterministic.
-            api_key: OpenAI API key. If None, uses OPENAI_API_KEY environment variable.
+            api_key: OpenAI API key (only for OpenAI provider). 
+                    If None, uses OPENAI_API_KEY environment variable.
+            aws_profile: AWS profile name for SSO (only for Bedrock).
+                        If None, uses AWS_PROFILE or default credentials.
+            aws_region: AWS region for Bedrock (default: us-east-1).
 
         Raises:
-            TestGenerationError: If API key is not provided or found in environment.
-        """
-        self.model = model
-        self.temperature = temperature
+            TestGenerationError: If provider is unsupported or initialization fails.
 
+        Examples:
+            >>> # OpenAI with API key
+            >>> agent = TestGenerationAgent(provider="openai", model="gpt-4")
+            
+            >>> # AWS Bedrock with SSO
+            >>> agent = TestGenerationAgent(
+            ...     provider="bedrock",
+            ...     model="anthropic.claude-3-5-sonnet-20240620-v1:0",
+            ...     aws_profile="my-sso-profile",
+            ...     aws_region="us-west-2"
+            ... )
+        """
+        provider = provider.lower()
+        if provider not in self.SUPPORTED_PROVIDERS:
+            raise TestGenerationError(
+                f"Unsupported provider: {provider}. "
+                f"Supported: {', '.join(self.SUPPORTED_PROVIDERS)}"
+            )
+
+        self.provider = provider
+        self.temperature = temperature
+        self.aws_profile = aws_profile
+        self.aws_region = aws_region or os.getenv("AWS_REGION", "us-east-1")
+
+        # Set default model based on provider
+        if model is None:
+            self.model = "gpt-4" if provider == "openai" else "anthropic.claude-3-5-sonnet-20240620-v1:0"
+        else:
+            self.model = model
+
+        # Initialize the appropriate LLM client
+        if provider == "openai":
+            self.llm = self._init_openai(api_key)
+        else:  # bedrock
+            self.llm = self._init_bedrock()
+
+        self.prompt_template = self._create_prompt_template()
+        self.chain = self.prompt_template | self.llm
+
+    def _init_openai(self, api_key: Optional[str]) -> Any:
+        """Initialize OpenAI LLM.
+
+        Args:
+            api_key: OpenAI API key
+
+        Returns:
+            ChatOpenAI instance
+
+        Raises:
+            TestGenerationError: If initialization fails
+        """
         try:
-            self.llm = ChatOpenAI(
-                model=model,
-                temperature=temperature,
+            from langchain_openai import ChatOpenAI
+
+            llm = ChatOpenAI(
+                model=self.model,
+                temperature=self.temperature,
                 api_key=api_key,
             )
-            logger.info(f"Initialized ChatOpenAI with model: {model}")
+            logger.info(f"Initialized OpenAI with model: {self.model}")
+            return llm
+        except ImportError as e:
+            raise TestGenerationError(
+                "langchain-openai is not installed. Install with: pip install langchain-openai"
+            ) from e
         except Exception as e:
             raise TestGenerationError(
                 f"Failed to initialize OpenAI client. "
                 f"Ensure OPENAI_API_KEY is set in environment: {e}"
             ) from e
 
-        self.prompt_template = self._create_prompt_template()
-        self.chain = self.prompt_template | self.llm
+    def _init_bedrock(self) -> Any:
+        """Initialize AWS Bedrock LLM with SSO support.
+
+        Returns:
+            ChatBedrock instance
+
+        Raises:
+            TestGenerationError: If initialization fails
+        """
+        try:
+            import boto3
+            from langchain_aws import ChatBedrock
+
+            # Create boto3 session with optional profile
+            session_kwargs = {"region_name": self.aws_region}
+            if self.aws_profile:
+                session_kwargs["profile_name"] = self.aws_profile
+                logger.info(f"Using AWS profile: {self.aws_profile}")
+
+            session = boto3.Session(**session_kwargs)
+            # Create Bedrock client
+            bedrock_client = session.client("bedrock-runtime")
+
+            # Initialize ChatBedrock
+            llm = ChatBedrock(
+                model_id=self.model,
+                client=bedrock_client,
+                model_kwargs={
+                    "temperature": self.temperature,
+                    "max_tokens": 4096,
+                },
+            )
+            logger.info(f"Initialized AWS Bedrock with model: {self.model} in region: {self.aws_region}")
+            return llm
+        except ImportError as e:
+            raise TestGenerationError(
+                "Required packages not installed. Install with: pip install langchain-aws boto3"
+            ) from e
+        except Exception as e:
+            raise TestGenerationError(
+                f"Failed to initialize Bedrock client. "
+                f"Ensure AWS credentials are configured (SSO login or environment variables): {e}"
+            ) from e
 
     @staticmethod
     def _create_prompt_template() -> PromptTemplate:

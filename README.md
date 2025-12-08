@@ -22,7 +22,9 @@ AutoQA ingests GitHub repositories, parses code into Abstract Syntax Trees (AST)
 - **AST Parsing**: Tree-sitter
 - **Orchestration**: LangChain / LangGraph
 - **Vector Storage**: Qdrant
-- **LLM Integration**: OpenAI (LangChain-OpenAI)
+- **LLM Providers**: 
+  - OpenAI (GPT-4, GPT-3.5 Turbo)
+  - AWS Bedrock (Claude 3.5 Sonnet, Claude 3, Titan)
 - **Execution**: Docker
 - **Version Control**: GitPython
 
@@ -51,7 +53,9 @@ test-generator-ai/
 - Python 3.11+
 - Poetry
 - Docker
-- OpenAI API key
+- **LLM Provider** (choose one):
+  - OpenAI API key, OR
+  - AWS Account with Bedrock access (supports SSO)
 
 ### Setup
 
@@ -59,31 +63,67 @@ test-generator-ai/
 # Install dependencies
 poetry install
 
-# Activate virtual environment
-poetry shell
+# Build tree-sitter grammars (required for code parsing)
+poetry run python scripts/build_grammars.py
 
-# Set environment variables
+# Activate virtual environment (Poetry 2.0+)
+source $(poetry env info --path)/bin/activate
+
+# Or use poetry run for individual commands
+poetry run python -m src.main --help
+
+# Configure LLM Provider (choose one):
+
+# Option 1: OpenAI
 export OPENAI_API_KEY="your-api-key"
+
+# Option 2: AWS Bedrock with SSO
+aws configure sso  # Configure SSO profile
+aws sso login --profile my-sso-profile
 ```
+
+See [LLM Provider Configuration Guide](docs/LLM_PROVIDER_CONFIG.md) for detailed setup.
 
 ## Usage
 
-### CLI Example
+### CLI Examples
 
-Generate tests for any GitHub repository:
-
+**OpenAI (Default):**
 ```bash
-# Basic: Python from GitHub
-python -m src.main --repo_url https://github.com/user/repo
+# Use GPT-4
+poetry run python -m src.main --repo_url https://github.com/user/repo
 
+# Use GPT-3.5 Turbo (faster/cheaper)
+poetry run python -m src.main --repo_url https://github.com/user/repo --model gpt-3.5-turbo
+```
+
+**AWS Bedrock with SSO:**
+```bash
+# Use Claude 3.5 Sonnet
+poetry run python -m src.main \
+  --repo_url https://github.com/user/repo \
+  --provider bedrock \
+  --aws-profile my-sso-profile
+
+# Use specific model
+poetry run python -m src.main \
+  --repo_url https://github.com/user/repo \
+  --provider bedrock \
+  --model us.anthropic.claude-sonnet-4-20250514-v1:0 \
+  --aws-profile my-sso-profile \
+  --aws-region us-east-1
+```
+
+**Additional Options:**
+```bash
 # JavaScript tests
-python -m src.main --repo_url https://github.com/user/repo --language javascript
+poetry run python -m src.main --repo_url https://github.com/user/repo --language javascript
 
 # Custom output location
-python -m src.main --repo_url https://github.com/user/repo --output_dir ./my_tests
+poetry run python -m src.main --repo_url https://github.com/user/repo --output_dir ./my_tests
 
 # Verbose output + keep repo
-python -m src.main --repo_url https://github.com/user/repo --verbose --keep_repo
+poetry run python -m src.main --repo_url https://github.com/user/repo --verbose --keep_repo
 ```
 
 ### Python API Example
