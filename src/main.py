@@ -18,6 +18,7 @@ from typing import Optional
 
 from loguru import logger
 
+from autoqa.generation.agent import TestGenerationAgent
 from autoqa.parsing.parser import CodeParser, CodeParserError
 from autoqa.rag_engine.rag_engine import RAGEngine
 
@@ -43,17 +44,20 @@ class TestGenerator:
         self,
         language: str = "python",
         output_dir: Path = None,
+        model: str = "gpt-4",
     ):
         """Initialize TestGenerator.
 
         Args:
             language: Target programming language ('python' or 'javascript')
             output_dir: Directory to save generated tests
+            model: OpenAI model to use for test generation
         """
         self.language = language.lower()
         self.output_dir = output_dir or Path("./generated_tests")
         self.parser = CodeParser()
         self.rag_engine = RAGEngine()
+        self.test_agent = TestGenerationAgent(model=model)
 
         if self.language not in self.SUPPORTED_LANGUAGES:
             raise ValueError(
@@ -284,7 +288,7 @@ class TestGenerator:
             )
 
     def _generate_test_for_function(self, function: dict) -> str:
-        """Generate test code for a single function.
+        """Generate test code for a single function using LLM.
 
         Args:
             function: Function metadata dict from CodeParser
@@ -292,17 +296,29 @@ class TestGenerator:
         Returns:
             Generated test code string
         """
-        func_name = function.get("function_name", "unknown")
-        parameters = function.get("parameters", [])
-        docstring = function.get("docstring", "")
+        try:
+            # Use the LLM agent to generate real tests
+            context = "Repository-wide dependencies and imports will be analyzed for context."
+            test_code = self.test_agent.generate_test_for_chunk(
+                chunk=function,
+                context=context,
+                language=self.language
+            )
+            return test_code
+        except Exception as e:
+            logger.warning(f"LLM generation failed for {function.get('function_name')}: {e}")
+            # Fallback to stub generation if LLM fails
+            func_name = function.get("function_name", "unknown")
+            parameters = function.get("parameters", [])
+            docstring = function.get("docstring", "")
+            
+            if self.language == "python":
+                return self._generate_python_stub(func_name, parameters, docstring)
+            else:
+                return self._generate_javascript_stub(func_name, parameters, docstring)
 
-        if self.language == "python":
-            return self._generate_python_test(func_name, parameters, docstring)
-        else:
-            return self._generate_javascript_test(func_name, parameters, docstring)
-
-    def _generate_python_test(self, func_name: str, parameters: list, docstring: str) -> str:
-        """Generate Python pytest test code.
+    def _generate_python_stub(self, func_name: str, parameters: list, docstring: str) -> str:
+        """Generate Python pytest test stub (fallback).
 
         Args:
             func_name: Function name
@@ -310,7 +326,7 @@ class TestGenerator:
             docstring: Function docstring
 
         Returns:
-            Generated Python test code
+            Generated Python test stub
         """
         test_func_name = f"test_{func_name}"
         params_str = ", ".join(parameters) if parameters else "no parameters"
@@ -338,8 +354,8 @@ def {test_func_name}_error_handling():
 
         return test_code
 
-    def _generate_javascript_test(self, func_name: str, parameters: list, docstring: str) -> str:
-        """Generate JavaScript Jest test code.
+    def _generate_javascript_stub(self, func_name: str, parameters: list, docstring: str) -> str:
+        """Generate JavaScript Jest test stub (fallback).
 
         Args:
             func_name: Function name
@@ -347,7 +363,7 @@ def {test_func_name}_error_handling():
             docstring: Function docstring
 
         Returns:
-            Generated JavaScript test code
+            Generated JavaScript test stub
         """
         params_str = ", ".join(parameters) if parameters else "no parameters"
 
@@ -453,6 +469,13 @@ def main():
     )
 
     parser.add_argument(
+        "--model",
+        type=str,
+        default="gpt-4",
+        help="OpenAI model to use (default: gpt-4)",
+    )
+
+    parser.add_argument(
         "--temp_dir",
         type=Path,
         default=None,
@@ -494,6 +517,7 @@ def main():
         generator = TestGenerator(
             language=args.language,
             output_dir=args.output_dir,
+            model=args.model,
         )
 
         # Process repository
